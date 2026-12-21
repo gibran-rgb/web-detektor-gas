@@ -1,0 +1,2198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring Detektor Gas MQ-2 (Supabase)</title>
+  <style>
+    :root {
+      --bg-base: #060a13;
+      --bg-card: rgba(15, 23, 42, 0.82);
+      --bg-card-inner: rgba(30, 41, 59, 0.55);
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+
+      --accent-safe: #38bdf8;
+      --accent-safe-deep: #1d4ed8;
+      --accent-emerald: #10b981;
+      --accent-warn: #f59e0b;
+      --accent-danger: #ef4444;
+      --accent-fire: #f97316;
+      --accent-gold: #fde047;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      overflow-x: hidden;
+    }
+
+    /* Ambient grid & state background */
+    body {
+      position: relative;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(29, 78, 216, 0.16), transparent 60%),
+        linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 36px 36px, 36px 36px;
+      transition: background-color 0.5s ease;
+    }
+
+    body.state-warn {
+      background-image:
+        radial-gradient(circle at 50% 15%, rgba(245, 158, 11, 0.2), transparent 65%),
+        linear-gradient(rgba(245, 158, 11, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(245, 158, 11, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 36px 36px, 36px 36px;
+    }
+
+    body.state-danger {
+      background-color: #130506;
+      background-image:
+        radial-gradient(circle at 50% 90%, rgba(249, 115, 22, 0.32), transparent 60%),
+        radial-gradient(circle at 50% 15%, rgba(220, 38, 38, 0.28), transparent 65%),
+        linear-gradient(rgba(239, 68, 68, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(239, 68, 68, 0.05) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    }
+
+    /* Fullscreen Fire & Ember Canvas */
+    #fireCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0;
+      transition: opacity 0.6s ease;
+    }
+
+    body.state-warn #fireCanvas {
+      opacity: 0.45;
+    }
+
+    body.state-danger #fireCanvas {
+      opacity: 1;
+    }
+
+    /* Emergency Screen Vignette & Bottom Flame Glow */
+    .emergency-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      box-shadow:
+        inset 0 0 110px rgba(220, 38, 38, 0.55),
+        inset 0 -90px 140px rgba(249, 115, 22, 0.42);
+    }
+
+    body.state-danger .emergency-vignette {
+      opacity: 1;
+      animation: vignetteFlicker 1.4s ease-in-out infinite alternate;
+    }
+
+    @keyframes vignetteFlicker {
+      0% {
+        box-shadow:
+          inset 0 0 90px rgba(220, 38, 38, 0.45),
+          inset 0 -80px 120px rgba(249, 115, 22, 0.35);
+      }
+      50% {
+        box-shadow:
+          inset 0 0 130px rgba(239, 68, 68, 0.68),
+          inset 0 -110px 160px rgba(249, 115, 22, 0.52);
+      }
+      100% {
+        box-shadow:
+          inset 0 0 105px rgba(220, 38, 38, 0.52),
+          inset 0 -95px 135px rgba(251, 146, 60, 0.44);
+      }
+    }
+
+    /* CSS Flame Tongues along bottom edge (extra depth in danger mode) */
+    .bottom-flames {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: -24px;
+      height: 110px;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      transform: translateY(30px);
+      transition: opacity 0.5s ease, transform 0.5s ease;
+      background:
+        radial-gradient(ellipse at 10% 100%, rgba(249, 115, 22, 0.65) 0%, transparent 55%),
+        radial-gradient(ellipse at 30% 100%, rgba(239, 68, 68, 0.7) 0%, transparent 58%),
+        radial-gradient(ellipse at 50% 100%, rgba(250, 204, 21, 0.55) 0%, transparent 50%),
+        radial-gradient(ellipse at 70% 100%, rgba(239, 68, 68, 0.7) 0%, transparent 58%),
+        radial-gradient(ellipse at 90% 100%, rgba(249, 115, 22, 0.65) 0%, transparent 55%);
+      filter: blur(14px);
+    }
+
+    body.state-danger .bottom-flames {
+      opacity: 0.95;
+      transform: translateY(0);
+      animation: flameSway 1.1s ease-in-out infinite alternate;
+    }
+
+    @keyframes flameSway {
+      0% { transform: scaleY(0.95) scaleX(1) translateY(4px); opacity: 0.82; }
+      50% { transform: scaleY(1.12) scaleX(1.02) translateY(-4px); opacity: 1; }
+      100% { transform: scaleY(1.02) scaleX(0.99) translateY(0px); opacity: 0.9; }
+    }
+
+    /* Main Container */
+    .app-shell {
+      position: relative;
+      z-index: 10;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--bg-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+      transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    body.state-danger .topbar {
+      border-color: rgba(239, 68, 68, 0.45);
+      box-shadow: 0 8px 32px rgba(220, 38, 38, 0.22);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(29, 78, 216, 0.35));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #38bdf8;
+      flex-shrink: 0;
+      transition: all 0.35s ease;
+    }
+
+    body.state-warn .brand-icon {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(180, 83, 9, 0.4));
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+
+    body.state-danger .brand-icon {
+      background: linear-gradient(135deg, rgba(249, 115, 22, 0.35), rgba(220, 38, 38, 0.5));
+      border-color: rgba(249, 115, 22, 0.75);
+      color: #fde047;
+      box-shadow: 0 0 18px rgba(249, 115, 22, 0.55);
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      margin: 0;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .topbar-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+    }
+
+    .dot.live {
+      background: #10b981;
+      box-shadow: 0 0 10px #10b981;
+      animation: dotPulse 1.6s infinite;
+    }
+
+    .dot.sim {
+      background: #a855f7;
+      box-shadow: 0 0 10px #a855f7;
+    }
+
+    .dot.err {
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
+    }
+
+    @keyframes dotPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .tool-btn:hover {
+      background: rgba(51, 65, 85, 0.9);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .tool-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #7dd3fc;
+    }
+
+    .tool-btn.sim-active {
+      background: rgba(168, 85, 247, 0.2);
+      border-color: rgba(192, 132, 252, 0.55);
+      color: #e9d5ff;
+    }
+
+    /* Setup Banner & Emergency Banner */
+    .banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .banner-setup {
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fde68a;
+    }
+
+    .banner-emergency {
+      display: none;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, rgba(153, 27, 27, 0.92), rgba(194, 65, 12, 0.92));
+      border: 1px solid rgba(251, 146, 60, 0.8);
+      color: #fff7ed;
+      box-shadow: 0 10px 30px rgba(220, 38, 38, 0.42);
+    }
+
+    .banner-emergency::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 4px;
+      background: repeating-linear-gradient(
+        -45deg,
+        #fde047,
+        #fde047 12px,
+        #991b1b 12px,
+        #991b1b 24px
+      );
+      animation: stripeMove 1s linear infinite;
+      background-size: 34px 34px;
+    }
+
+    @keyframes stripeMove {
+      from { background-position: 0 0; }
+      to { background-position: 34px 0; }
+    }
+
+    body.state-danger .banner-emergency {
+      display: flex;
+    }
+
+    .emergency-title {
+      font-size: 15px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .safety-tips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      font-size: 12px;
+      color: #fed7aa;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    /* Simulation Panel */
+    .sim-panel {
+      display: none;
+      padding: 16px 18px;
+      background: rgba(24, 18, 43, 0.86);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(168, 85, 247, 0.4);
+      border-radius: 16px;
+      gap: 14px;
+      flex-direction: column;
+    }
+
+    .sim-panel.open {
+      display: flex;
+    }
+
+    .sim-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .sim-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #e9d5ff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sim-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-btn {
+      padding: 7px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(15, 23, 42, 0.8);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.2s ease;
+    }
+
+    .preset-btn:hover { transform: translateY(-1px); }
+    .preset-safe { border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+    .preset-warn { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+    .preset-danger {
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.45), rgba(249, 115, 22, 0.45));
+      border-color: rgba(249, 115, 22, 0.75);
+      color: #fef08a;
+    }
+
+    .sim-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .sim-slider-row input[type="range"] {
+      flex: 1;
+      min-width: 200px;
+      accent-color: #f97316;
+      cursor: pointer;
+    }
+
+    .sim-val-pill {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      min-width: 90px;
+      text-align: center;
+    }
+
+    /* Main Grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1.15fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 860px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      position: relative;
+      background: var(--bg-card);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.42);
+      overflow: hidden;
+      transition: border-color 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    /* Hero Gas Card & Fire Glow */
+    .hero-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      justify-content: space-between;
+    }
+
+    body.state-warn .hero-card {
+      border-color: rgba(245, 158, 11, 0.5);
+      box-shadow: 0 14px 42px rgba(245, 158, 11, 0.16);
+    }
+
+    body.state-danger .hero-card {
+      border-color: rgba(249, 115, 22, 0.85);
+      animation: fireBorderPulse 1.2s ease-in-out infinite alternate;
+    }
+
+    body.state-danger .hero-card::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 110px;
+      background: linear-gradient(to top, rgba(249, 115, 22, 0.24), rgba(220, 38, 38, 0.08) 55%, transparent);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .hero-card > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    @keyframes fireBorderPulse {
+      0% {
+        box-shadow:
+          0 0 24px rgba(239, 68, 68, 0.45),
+          0 12px 45px rgba(249, 115, 22, 0.32),
+          inset 0 0 28px rgba(239, 68, 68, 0.14);
+      }
+      100% {
+        box-shadow:
+          0 0 40px rgba(249, 115, 22, 0.7),
+          0 16px 60px rgba(220, 38, 38, 0.48),
+          inset 0 0 38px rgba(249, 115, 22, 0.24);
+      }
+    }
+
+    .card-top-row {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .card-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      margin: 4px 0 8px;
+      transition: all 0.25s ease;
+    }
+
+    .badge.aman {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+
+    .badge.waspada {
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #fcd34d;
+      animation: badgePulse 1.6s infinite;
+    }
+
+    .badge.bahaya {
+      background: linear-gradient(135deg, #dc2626, #ea580c);
+      border: 1px solid #fde047;
+      color: #ffffff;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.65);
+      animation: badgePulse 0.75s infinite;
+    }
+
+    @keyframes badgePulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.04); opacity: 0.88; }
+    }
+
+    /* SVG Gauge */
+    .gauge-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 300px;
+      margin: 6px auto 4px;
+    }
+
+    .gauge-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+
+    .gauge-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding-top: 26px;
+      pointer-events: none;
+    }
+
+    .gas-value {
+      font-size: clamp(38px, 11vw, 54px);
+      font-weight: 900;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      transition: color 0.3s ease, text-shadow 0.3s ease;
+    }
+
+    body.state-warn .gas-value {
+      color: #fcd34d;
+      text-shadow: 0 0 22px rgba(245, 158, 11, 0.45);
+    }
+
+    body.state-danger .gas-value {
+      color: #fef08a;
+      text-shadow: 0 0 28px rgba(249, 115, 22, 0.85), 0 0 10px rgba(239, 68, 68, 0.9);
+    }
+
+    .gas-pct {
+      margin-top: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gas-desc {
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    /* Mini Metrics inside Hero */
+    .mini-stats {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 14px 0 18px;
+    }
+
+    .mini-stat {
+      background: var(--bg-card-inner);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px 8px;
+    }
+
+    .mini-stat-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .mini-stat-val {
+      font-size: 15px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Primary Mute Button */
+    .btn-mute {
+      width: 100%;
+      padding: 15px 18px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: all 0.2s ease;
+    }
+
+    .btn-mute:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .btn-on {
+      background: linear-gradient(135deg, #1e293b, #334155);
+      color: #f8fafc;
+    }
+
+    .btn-on:hover:not(:disabled) {
+      background: linear-gradient(135deg, #334155, #475569);
+      transform: translateY(-1px);
+    }
+
+    body.state-danger .btn-on {
+      background: linear-gradient(135deg, #991b1b, #b91c1c);
+      border-color: rgba(254, 202, 202, 0.5);
+      color: #ffffff;
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.45);
+    }
+
+    .btn-muted {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      border-color: #fde68a;
+      color: #0f172a;
+      box-shadow: 0 6px 20px rgba(245, 158, 11, 0.3);
+    }
+
+    .btn-muted:hover:not(:disabled) {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+    }
+
+    .hero-footer {
+      width: 100%;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Right Column Stack */
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .chart-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+    }
+
+    .chart-container {
+      position: relative;
+      width: 100%;
+      height: 195px;
+      background: rgba(9, 14, 26, 0.65);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    #trendCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      display: none;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      font-size: 11px;
+      font-weight: 600;
+      color: #f8fafc;
+      white-space: nowrap;
+      z-index: 5;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Event Log Card */
+    .log-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 220px;
+    }
+
+    .log-list {
+      flex: 1;
+      max-height: 210px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 4px;
+    }
+
+    .log-list::-webkit-scrollbar { width: 6px; }
+    .log-list::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+    }
+
+    .log-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(30, 41, 59, 0.45);
+      border-left: 3px solid #38bdf8;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .log-item.warn { border-left-color: #f59e0b; }
+    .log-item.danger {
+      border-left-color: #ef4444;
+      background: rgba(127, 29, 29, 0.28);
+    }
+    .log-item.mute { border-left-color: #a855f7; }
+
+    .log-time {
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .log-empty {
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 12px;
+      padding: 28px 12px;
+    }
+
+    /* Settings Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(8px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .modal h3 {
+      margin: 0 0 14px;
+      font-size: 17px;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 13px;
+    }
+
+    .field-hint {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 4px;
+      line-height: 1.4;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .btn-primary {
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover { background: #1d4ed8; }
+
+    /* Toast Notification */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 60;
+      padding: 11px 16px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: all 0.25s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .badge, .dot, .emergency-vignette, .bottom-flames, .hero-card {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Kanvas Efek Api & Bara Api -->
+  <canvas id="fireCanvas" aria-hidden="true"></canvas>
+  <div class="emergency-vignette" aria-hidden="true"></div>
+  <div class="bottom-flames" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" id="brandIcon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2c.5 4.2 3.8 6.4 3.8 10.2a3.8 3.8 0 1 1-7.6 0c0-1.6.7-3.1 1.7-4.5-.2 1.5.5 2.4 1.3 2.8-.4-2.5.1-5.2.8-8.5z"/>
+            <path d="M5 20h14"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Monitor Kebocoran Gas MQ-2</h1>
+          <div class="brand-sub">Telemetry Real-Time • Supabase IoT</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="conn-pill" id="connPill">
+          <span class="dot" id="connDot"></span>
+          <span id="connText">Menghubungkan...</span>
+        </div>
+
+        <button class="tool-btn" id="audioBtn" type="button" onclick="toggleAudioAlert()" title="Aktifkan/Matikan suara sirine di browser">
+          🔇 Suara: OFF
+        </button>
+
+        <button class="tool-btn" id="notifBtn" type="button" onclick="toggleBrowserNotif()" title="Aktifkan notifikasi desktop saat kebocoran">
+          🔔 Notif
+        </button>
+
+        <button class="tool-btn" id="simToggleBtn" type="button" onclick="toggleSimPanel()">
+          🧪 Uji Efek Api
+        </button>
+
+        <button class="tool-btn" type="button" onclick="openSettings()" title="Pengaturan sensor & koneksi">
+          ⚙️ Atur
+        </button>
+      </div>
+    </header>
+
+    <!-- Banner bila Key Supabase belum ditempel -->
+    <div class="banner banner-setup" id="setupBanner" style="display: none;">
+      <div>
+        <strong>Publishable Key Supabase belum diisi.</strong> Tempel key pada variabel <code>SUPABASE_KEY</code> di file HTML atau klik <strong>Atur Key</strong>. Kamu tetap bisa mencoba efek api sekarang lewat <strong>Mode Simulasi</strong>.
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="tool-btn" type="button" onclick="startDemoLeak()">🔥 Test Efek Api</button>
+        <button class="tool-btn" type="button" onclick="openSettings()">🔑 Atur Key</button>
+      </div>
+    </div>
+
+    <!-- Banner Darurat Saat Gas Bocor -->
+    <div class="banner banner-emergency" id="emergencyBanner" role="alert">
+      <div>
+        <div class="emergency-title">🔥 BAHAYA! KEBOCORAN GAS TERDETEKSI</div>
+        <ul class="safety-tips">
+          <li>• Jangan nyalakan/matikan saklar listrik atau korek api</li>
+          <li>• Buka pintu & jendela lebar-lebar</li>
+          <li>• Lepas regulator tabung gas & segera menjauh</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Panel Simulasi / Uji Tampilan -->
+    <section class="sim-panel" id="simPanel">
+      <div class="sim-header">
+        <div class="sim-title">
+          <span>🧪 Mode Simulasi & Uji Efek Api</span>
+          <span style="font-weight:400; color:#c4b5fd; font-size:12px;">(Data Supabase dijeda sementara saat simulasi aktif)</span>
+        </div>
+        <button class="tool-btn" type="button" onclick="stopSimulation()">↩ Kembali ke Live Supabase</button>
+      </div>
+
+      <div class="sim-presets">
+        <button class="preset-btn preset-safe" type="button" onclick="applySimPreset(260, 'AMAN')">✅ Aman (260)</button>
+        <button class="preset-btn preset-warn" type="button" onclick="applySimPreset(1350, 'WASPADA')">⚠️ Waspada (1350)</button>
+        <button class="preset-btn preset-danger" type="button" onclick="applySimPreset(2650, 'BAHAYA')">🔥 Gas Bocor! (2650)</button>
+        <button class="preset-btn preset-danger" type="button" onclick="applySimPreset(3980, 'BAHAYA')">🌋 Kebocoran Ekstrem (3980)</button>
+      </div>
+
+      <div class="sim-slider-row">
+        <label for="simSlider" style="font-size:12px; font-weight:600; color:#e2e8f0;">Geser Kadar Gas:</label>
+        <input id="simSlider" type="range" min="0" max="4095" value="260" oninput="onSimSliderInput(this.value)" />
+        <div class="sim-val-pill" id="simSliderVal">260 / 4095</div>
+      </div>
+    </section>
+
+    <!-- Main Dashboard Grid -->
+    <main class="main-grid">
+      <!-- Kolom Kiri: Gauge & Kontrol Buzzer -->
+      <section class="card hero-card" id="heroCard">
+        <div class="card-top-row">
+          <span class="card-label">Sensor Analog MQ-2</span>
+          <span class="card-label" id="sourceLabel">LIVE • ID #1</span>
+        </div>
+
+        <div id="statusBadge" class="badge aman">MEMUAT...</div>
+
+        <!-- SVG Radial Gauge -->
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 260 175" aria-label="Pengukur Kadar Gas">
+            <defs>
+              <linearGradient id="gaugeGradSafe" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#0ea5e9" />
+                <stop offset="100%" stop-color="#10b981" />
+              </linearGradient>
+              <linearGradient id="gaugeGradWarn" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#f59e0b" />
+                <stop offset="100%" stop-color="#fde047" />
+              </linearGradient>
+              <linearGradient id="gaugeGradDanger" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ef4444" />
+                <stop offset="55%" stop-color="#f97316" />
+                <stop offset="100%" stop-color="#fde047" />
+              </linearGradient>
+            </defs>
+
+            <!-- Background Arc (220 deg: from 160deg to 380deg around (130,125), r=96) -->
+            <path
+              id="gaugeTrack"
+              d="M 39.8 157.8 A 96 96 0 1 1 220.2 157.8"
+              fill="none"
+              stroke="rgba(148, 163, 184, 0.16)"
+              stroke-width="18"
+              stroke-linecap="round"
+            />
+            <!-- Active Progress Arc -->
+            <path
+              id="gaugeArc"
+              d="M 39.8 157.8 A 96 96 0 1 1 220.2 157.8"
+              fill="none"
+              stroke="url(#gaugeGradSafe)"
+              stroke-width="18"
+              stroke-linecap="round"
+            />
+            <!-- Threshold Marker -->
+            <circle id="warnMarker" cx="130" cy="29" r="3.5" fill="#f59e0b" opacity="0.85" />
+            <!-- Indicator Dot -->
+            <circle id="gaugeKnob" cx="39.8" cy="157.8" r="7" fill="#ffffff" stroke="#0f172a" stroke-width="3" />
+
+            <text x="26" y="172" fill="#64748b" font-size="11" font-weight="700">0</text>
+            <text x="210" y="172" fill="#64748b" font-size="11" font-weight="700">4095</text>
+          </svg>
+
+          <div class="gauge-center">
+            <div id="gasValue" class="gas-value">0</div>
+            <div id="gasPercent" class="gas-pct">0% dari skala</div>
+            <div id="gasDesc" class="gas-desc">Menunggu pembacaan...</div>
+          </div>
+        </div>
+
+        <!-- Ringkasan Statistik Sesi -->
+        <div class="mini-stats">
+          <div class="mini-stat">
+            <div class="mini-stat-label">Puncak (Peak)</div>
+            <div class="mini-stat-val" id="statPeak">0</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">Rata-rata</div>
+            <div class="mini-stat-val" id="statAvg">0</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">Buzzer Alat</div>
+            <div class="mini-stat-val" id="statBuzzer">Aktif</div>
+          </div>
+        </div>
+
+        <!-- Tombol Mute Buzzer (Terhubung ke Supabase PATCH) -->
+        <button id="muteBtn" class="btn-mute btn-on" type="button" onclick="toggleMute()">
+          MUTE BUZZER: OFF
+        </button>
+
+        <div class="hero-footer">
+          <span id="lastUpdate">Menghubungkan ke Supabase...</span>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button class="tool-btn" id="pauseBtn" type="button" onclick="togglePollingPause()" style="padding: 4px 10px;">
+              ⏸ Jeda
+            </button>
+            <button class="tool-btn" type="button" onclick="manualRefresh()" style="padding: 4px 10px;">
+              🔄 Refresh
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Kolom Kanan: Grafik Trend & Log Kejadian -->
+      <div class="right-col">
+        <!-- Grafik Real-Time -->
+        <section class="card chart-card">
+          <div class="section-head">
+            <h2 class="section-title">📈 Grafik Tren Kadar Gas</h2>
+            <span style="font-size: 11px; color: var(--text-muted);" id="chartStats">0 sampel tercatat</span>
+          </div>
+          <div class="chart-container" id="chartWrap">
+            <canvas id="trendCanvas"></canvas>
+            <div class="chart-tooltip" id="chartTooltip"></div>
+          </div>
+        </section>
+
+        <!-- Riwayat Kejadian -->
+        <section class="card log-card">
+          <div class="section-head">
+            <h2 class="section-title">📋 Riwayat Kejadian</h2>
+            <div style="display: flex; gap: 6px;">
+              <button class="tool-btn" type="button" onclick="exportCSV()" style="padding: 4px 10px;">⬇ CSV</button>
+              <button class="tool-btn" type="button" onclick="clearLogs()" style="padding: 4px 10px;">🗑 Hapus</button>
+            </div>
+          </div>
+          <div class="log-list" id="logList">
+            <div class="log-empty">Belum ada aktivitas yang tercatat pada sesi ini.</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal Pengaturan -->
+  <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal">
+      <h3 id="settingsTitle">⚙️ Pengaturan Monitor Gas</h3>
+
+      <div class="field">
+        <label for="cfgKey">Supabase Publishable Key (Opsional jika sudah diisi di kode)</label>
+        <input id="cfgKey" type="text" placeholder="sb_publishable_..." autocomplete="off" />
+        <div class="field-hint">Disimpan aman di browser (localStorage). Kosongkan jika sudah ditempel langsung di <code>SUPABASE_KEY</code>.</div>
+      </div>
+
+      <div class="field">
+        <label for="cfgInterval">Interval Pengambilan Data</label>
+        <select id="cfgInterval">
+          <option value="1000">1.0 detik (Cepat)</option>
+          <option value="1500">1.5 detik (Standar)</option>
+          <option value="3000">3.0 detik (Hemat Data)</option>
+          <option value="5000">5.0 detik</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="cfgWarnThreshold">Ambang Waspada Lokal (0 - 4095)</label>
+        <input id="cfgWarnThreshold" type="number" min="100" max="3900" step="50" />
+        <div class="field-hint">Jika nilai MQ-2 melewati batas ini saat status masih "AMAN", tampilan masuk mode <strong>WASPADA</strong>. Status <code>BAHAYA</code> dari Supabase selalu memicu efek api.</div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="tool-btn" type="button" onclick="closeSettings()">Batal</button>
+        <button class="btn-primary" type="button" onclick="saveSettings()">Simpan Pengaturan</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // =========================================================================
+    // KONFIGURASI SUPABASE (Tetap kompatibel dengan struktur aslimu)
+    // =========================================================================
+    const SUPABASE_URL = "https://rhbtbdmchpqfofdpdann.supabase.co";
+    // GANTI tulisan di bawah dengan Publishable key (sb_publishable_...) dari catatanmu
+    const SUPABASE_KEY = "sb_publishable_j-yHhtIEfHDXW0ZDpNIAyw_rseBKhJw";
+    const ENDPOINT = `${SUPABASE_URL}/rest/v1/monitor_gas?id=eq.1`;
+
+    // =========================================================================
+    // STATE APLIKASI
+    // =========================================================================
+    const MAX_HISTORY = 45;
+    const DEFAULT_WARN_THRESHOLD = 1000;
+
+    let currentMute = 0;
+    let currentGas = 0;
+    let currentState = "aman"; // "aman" | "waspada" | "bahaya"
+    let lastLoggedState = null;
+    let isSimMode = false;
+    let isPaused = false;
+    let isPatchingMute = false;
+    let pollTimer = null;
+
+    let pollIntervalMs = Number(localStorage.getItem("gas_poll_ms")) || 1500;
+    let warnThreshold = Number(localStorage.getItem("gas_warn_threshold")) || DEFAULT_WARN_THRESHOLD;
+    let storedKey = localStorage.getItem("gas_supabase_key") || "";
+
+    const historyPoints = []; // { time: Date, gas: number, state: string }
+    const eventLogs = [];     // { time: string, msg: string, type: string }
+
+    // Audio Web API State
+    let audioEnabled = false;
+    let audioCtx = null;
+    let alarmInterval = null;
+    let notifEnabled = false;
+
+    const ORIGINAL_TITLE = document.title;
+
+    // =========================================================================
+    // HELPER KONFIGURASI & UI
+    // =========================================================================
+    function getActiveKey() {
+      if (SUPABASE_KEY && SUPABASE_KEY !== "TEMPEL_PUBLISHABLE_KEY_DISINI") {
+        return SUPABASE_KEY;
+      }
+      return storedKey.trim();
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toast.classList.remove("show"), 3200);
+    }
+
+    function formatTime(date = new Date()) {
+      return date.toLocaleTimeString("id-ID", { hour12: false });
+    }
+
+    function addLog(msg, type = "info") {
+      const time = formatTime();
+      eventLogs.unshift({ time, msg, type });
+      if (eventLogs.length > 80) eventLogs.pop();
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const list = document.getElementById("logList");
+      list.textContent = "";
+      if (eventLogs.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "log-empty";
+        empty.textContent = "Belum ada aktivitas yang tercatat pada sesi ini.";
+        list.appendChild(empty);
+        return;
+      }
+
+      for (const item of eventLogs) {
+        const row = document.createElement("div");
+        row.className = `log-item ${item.type}`;
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "log-time";
+        timeEl.textContent = item.time;
+
+        const msgEl = document.createElement("span");
+        msgEl.textContent = item.msg;
+
+        row.appendChild(timeEl);
+        row.appendChild(msgEl);
+        list.appendChild(row);
+      }
+    }
+
+    function setConnectionStatus(mode, text) {
+      const dot = document.getElementById("connDot");
+      const label = document.getElementById("connText");
+      dot.className = "dot " + (mode === "live" ? "live" : mode === "sim" ? "sim" : mode === "err" ? "err" : "");
+      label.textContent = text;
+    }
+
+    // =========================================================================
+    // SVG GAUGE & RENDER DATA UTAMA
+    // =========================================================================
+    const GAUGE_CENTER_X = 130;
+    const GAUGE_CENTER_Y = 125;
+    const GAUGE_RADIUS = 96;
+    const START_DEG = 160;
+    const SWEEP_DEG = 220;
+    const ARC_LENGTH = 2 * Math.PI * GAUGE_RADIUS * (SWEEP_DEG / 360);
+
+    function degToPoint(deg) {
+      const rad = (deg * Math.PI) / 180;
+      return {
+        x: GAUGE_CENTER_X + GAUGE_RADIUS * Math.cos(rad),
+        y: GAUGE_CENTER_Y + GAUGE_RADIUS * Math.sin(rad)
+      };
+    }
+
+    function initGauge() {
+      const arc = document.getElementById("gaugeArc");
+      arc.style.strokeDasharray = `${ARC_LENGTH} ${ARC_LENGTH}`;
+      arc.style.strokeDashoffset = `${ARC_LENGTH}`;
+      arc.style.transition = "stroke-dashoffset 0.45s cubic-bezier(0.22, 1, 0.36, 1)";
+      updateWarnMarker();
+    }
+
+    function updateWarnMarker() {
+      const ratio = Math.max(0, Math.min(1, warnThreshold / 4095));
+      const pt = degToPoint(START_DEG + ratio * SWEEP_DEG);
+      const marker = document.getElementById("warnMarker");
+      marker.setAttribute("cx", pt.x.toFixed(1));
+      marker.setAttribute("cy", pt.y.toFixed(1));
+    }
+
+    function updateGauge(gas, visualState) {
+      const clamped = Math.max(0, Math.min(4095, Number(gas) || 0));
+      const ratio = clamped / 4095;
+      const offset = ARC_LENGTH * (1 - ratio);
+
+      const arc = document.getElementById("gaugeArc");
+      arc.style.opacity = clamped === 0 ? "0" : "1";
+      arc.style.strokeDashoffset = `${offset}`;
+      arc.setAttribute(
+        "stroke",
+        visualState === "bahaya"
+          ? "url(#gaugeGradDanger)"
+          : visualState === "waspada"
+          ? "url(#gaugeGradWarn)"
+          : "url(#gaugeGradSafe)"
+      );
+
+      const knobPt = degToPoint(START_DEG + ratio * SWEEP_DEG);
+      const knob = document.getElementById("gaugeKnob");
+      knob.setAttribute("cx", knobPt.x.toFixed(1));
+      knob.setAttribute("cy", knobPt.y.toFixed(1));
+      knob.setAttribute(
+        "fill",
+        visualState === "bahaya" ? "#fde047" : visualState === "waspada" ? "#fcd34d" : "#ffffff"
+      );
+
+      document.getElementById("gasValue").textContent = Math.round(clamped);
+      document.getElementById("gasPercent").textContent = `${Math.round(ratio * 100)}% dari skala maks`;
+
+      const desc = document.getElementById("gasDesc");
+      if (visualState === "bahaya") {
+        desc.textContent = "Konsentrasi gas sangat berbahaya!";
+      } else if (visualState === "waspada") {
+        desc.textContent = "Terdeteksi peningkatan gas";
+      } else {
+        desc.textContent = "Kualitas udara normal";
+      }
+    }
+
+    function updateMuteButtonUI(muteVal) {
+      const btn = document.getElementById("muteBtn");
+      const statBuzzer = document.getElementById("statBuzzer");
+      if (muteVal === 1) {
+        btn.textContent = "🔔 BUZZER DI-MUTE (KLIK UNTUK AKTIFKAN)";
+        btn.className = "btn-mute btn-muted";
+        statBuzzer.textContent = "Di-mute";
+        statBuzzer.style.color = "#fbbf24";
+      } else {
+        btn.textContent = currentState === "bahaya" ? "🔇 MATIKAN BUZZER ALAT (MUTE)" : "🔇 MUTE BUZZER: OFF";
+        btn.className = "btn-mute btn-on";
+        statBuzzer.textContent = "Aktif";
+        statBuzzer.style.color = "#6ee7b7";
+      }
+    }
+
+    function applyVisualReading(gas, rawStatus, muteVal, sourceLabelText) {
+      const numericGas = Math.max(0, Math.min(4095, Number(gas) || 0));
+      const statusStr = String(rawStatus ?? "AMAN");
+      const upperStatus = statusStr.toUpperCase();
+      currentGas = numericGas;
+      currentMute = (Number(muteVal) === 1 || muteVal === true) ? 1 : 0;
+
+      // Tentukan status visual (AMAN / WASPADA / BAHAYA)
+      let visualState = "aman";
+      if (upperStatus.includes("BAHAYA") || upperStatus.includes("BOCOR") || upperStatus.includes("DANGER")) {
+        visualState = "bahaya";
+      } else if (upperStatus.includes("WASPADA") || numericGas >= warnThreshold) {
+        visualState = "waspada";
+      }
+
+      const prevState = currentState;
+      currentState = visualState;
+
+      // Update kelas body untuk efek api & tema
+      document.body.classList.remove("state-warn", "state-danger");
+      if (visualState === "waspada") document.body.classList.add("state-warn");
+      if (visualState === "bahaya") document.body.classList.add("state-danger");
+
+      // Badge Status
+      const badge = document.getElementById("statusBadge");
+      if (visualState === "bahaya") {
+        badge.textContent = `🔥 ${statusStr}`;
+        badge.className = "badge bahaya";
+        document.title = `🔥 BAHAYA! GAS BOCOR (${Math.round(numericGas)})`;
+      } else if (visualState === "waspada") {
+        badge.textContent = upperStatus.includes("WASPADA") ? `⚠️ ${statusStr}` : `⚠️ WASPADA (${statusStr})`;
+        badge.className = "badge waspada";
+        document.title = `⚠️ WASPADA GAS (${Math.round(numericGas)})`;
+      } else {
+        badge.textContent = `✅ ${statusStr}`;
+        badge.className = "badge aman";
+        document.title = ORIGINAL_TITLE;
+      }
+
+      document.getElementById("sourceLabel").textContent = sourceLabelText;
+
+      updateGauge(numericGas, visualState);
+      updateMuteButtonUI(currentMute);
+
+      // Catat ke riwayat grafik
+      historyPoints.push({ time: new Date(), gas: numericGas, state: visualState });
+      if (historyPoints.length > MAX_HISTORY) historyPoints.shift();
+
+      updateSessionStats();
+      drawTrendChart();
+
+      // Log transisi status & trigger alert
+      if (lastLoggedState !== visualState) {
+        if (visualState === "bahaya") {
+          addLog(`🔥 BAHAYA! Kebocoran gas terdeteksi (Nilai: ${Math.round(numericGas)})`, "danger");
+          sendDesktopNotification(numericGas);
+        } else if (visualState === "waspada") {
+          addLog(`⚠️ Status WASPADA — kadar gas meningkat (${Math.round(numericGas)})`, "warn");
+        } else if (lastLoggedState !== null) {
+          addLog(`✅ Kondisi kembali AMAN (Nilai: ${Math.round(numericGas)})`, "info");
+        } else {
+          addLog(`Monitoring aktif — status awal ${statusStr} (${Math.round(numericGas)})`, "info");
+        }
+        lastLoggedState = visualState;
+      }
+
+      // Sinkronkan sirine browser (berhenti jika hardware di-mute atau tidak bahaya)
+      syncBrowserAlarm();
+    }
+
+    function updateSessionStats() {
+      if (historyPoints.length === 0) return;
+      let maxVal = 0;
+      let sumVal = 0;
+      for (const p of historyPoints) {
+        if (p.gas > maxVal) maxVal = p.gas;
+        sumVal += p.gas;
+      }
+      const avgVal = Math.round(sumVal / historyPoints.length);
+      document.getElementById("statPeak").textContent = Math.round(maxVal);
+      document.getElementById("statAvg").textContent = avgVal;
+      document.getElementById("chartStats").textContent = `${historyPoints.length} sampel terbaru`;
+    }
+
+    // =========================================================================
+    // KOMUNIKASI SUPABASE (GET & PATCH)
+    // =========================================================================
+    async function ambilData() {
+      if (isSimMode || isPaused) return;
+
+      const key = getActiveKey();
+      const banner = document.getElementById("setupBanner");
+
+      if (!key) {
+        banner.style.display = "flex";
+        setConnectionStatus("err", "Key Belum Diisi");
+        document.getElementById("statusBadge").textContent = "MENUNGGU KEY";
+        document.getElementById("lastUpdate").textContent = "Tempel Publishable Key atau gunakan Mode Simulasi";
+        return;
+      }
+
+      banner.style.display = "none";
+      const t0 = performance.now();
+
+      try {
+        const res = await fetch(ENDPOINT, {
+          headers: {
+            "apikey": key,
+            "Authorization": `Bearer ${key}`
+          }
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const rows = await res.json();
+        const latency = Math.round(performance.now() - t0);
+
+        if (!Array.isArray(rows) || rows.length === 0) {
+          setConnectionStatus("err", "Data Kosong (id=1)");
+          document.getElementById("lastUpdate").textContent = "Baris id=1 tidak ditemukan di monitor_gas";
+          return;
+        }
+
+        const data = rows[0];
+        setConnectionStatus("live", `Terhubung • ${latency}ms`);
+        applyVisualReading(data.gas ?? 0, data.status ?? "AMAN", data.mute ?? 0, "LIVE • ID #1");
+
+        const waktu = formatTime();
+        document.getElementById("lastUpdate").textContent = `Update terakhir: ${waktu}`;
+      } catch (err) {
+        setConnectionStatus("err", `Terputus (${err.message})`);
+        document.getElementById("lastUpdate").textContent = `Gagal mengambil data: ${err.message}`;
+      }
+    }
+
+    async function toggleMute() {
+      if (isPatchingMute) return;
+      const nextMute = currentMute === 1 ? 0 : 1;
+
+      if (isSimMode) {
+        currentMute = nextMute;
+        updateMuteButtonUI(currentMute);
+        syncBrowserAlarm();
+        addLog(nextMute === 1 ? "🔇 Simulasi: Buzzer di-mute" : "🔊 Simulasi: Buzzer diaktifkan", "mute");
+        showToast(nextMute === 1 ? "Buzzer simulasi di-mute" : "Buzzer simulasi diaktifkan");
+        return;
+      }
+
+      const key = getActiveKey();
+      if (!key) {
+        showToast("Isi Publishable Key Supabase terlebih dahulu atau aktifkan Simulasi.");
+        return;
+      }
+
+      const btn = document.getElementById("muteBtn");
+      isPatchingMute = true;
+      btn.disabled = true;
+      btn.textContent = "Menyimpan perubahan...";
+
+      try {
+        const res = await fetch(ENDPOINT, {
+          method: "PATCH",
+          headers: {
+            "apikey": key,
+            "Authorization": `Bearer ${key}`,
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal"
+          },
+          body: JSON.stringify({ mute: nextMute })
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        currentMute = nextMute;
+        updateMuteButtonUI(currentMute);
+        syncBrowserAlarm();
+        addLog(nextMute === 1 ? "🔇 Buzzer alat di-mute oleh operator" : "🔊 Buzzer alat diaktifkan kembali", "mute");
+        showToast(nextMute === 1 ? "Buzzer berhasil di-mute" : "Buzzer berhasil diaktifkan");
+        await ambilData();
+      } catch (err) {
+        showToast(`Gagal mengubah status buzzer (${err.message})`);
+        updateMuteButtonUI(currentMute);
+      } finally {
+        isPatchingMute = false;
+        btn.disabled = false;
+      }
+    }
+
+    function togglePollingPause() {
+      if (isSimMode) {
+        showToast("Keluar dari Mode Simulasi untuk menjeda/melanjutkan data live.");
+        return;
+      }
+      isPaused = !isPaused;
+      const btn = document.getElementById("pauseBtn");
+      if (isPaused) {
+        btn.textContent = "▶ Lanjut";
+        setConnectionStatus("", "Dijeda");
+        showToast("Pembaruan otomatis dijeda");
+      } else {
+        btn.textContent = "⏸ Jeda";
+        ambilData();
+        showToast("Pembaruan otomatis dilanjutkan");
+      }
+    }
+
+    function manualRefresh() {
+      if (isSimMode) {
+        showToast("Saat ini dalam Mode Simulasi.");
+        return;
+      }
+      ambilData();
+      showToast("Menyegarkan data...");
+    }
+
+    function restartPollingTimer() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(ambilData, pollIntervalMs);
+    }
+
+    // =========================================================================
+    // MODE SIMULASI & UJI EFEK API
+    // =========================================================================
+    function toggleSimPanel(forceOpen) {
+      const panel = document.getElementById("simPanel");
+      const btn = document.getElementById("simToggleBtn");
+      const shouldOpen = typeof forceOpen === "boolean" ? forceOpen : !panel.classList.contains("open");
+
+      panel.classList.toggle("open", shouldOpen);
+      btn.classList.toggle("sim-active", shouldOpen || isSimMode);
+    }
+
+    function applySimPreset(gasVal, statusLabel) {
+      isSimMode = true;
+      document.getElementById("simPanel").classList.add("open");
+      document.getElementById("simToggleBtn").classList.add("sim-active");
+
+      const slider = document.getElementById("simSlider");
+      slider.value = gasVal;
+      document.getElementById("simSliderVal").textContent = `${gasVal} / 4095`;
+
+      setConnectionStatus("sim", "Mode Simulasi");
+      applyVisualReading(gasVal, statusLabel, currentMute, "SIMULASI • UJI EFEK");
+      document.getElementById("lastUpdate").textContent = `Simulasi aktif • ${formatTime()}`;
+    }
+
+    function onSimSliderInput(val) {
+      const num = Number(val);
+      const statusLabel = num >= 2000 ? "BAHAYA" : num >= warnThreshold ? "WASPADA" : "AMAN";
+      applySimPreset(num, statusLabel);
+    }
+
+    function startDemoLeak() {
+      applySimPreset(2950, "BAHAYA");
+      showToast("Simulasi kebocoran gas aktif! Perhatikan efek api.");
+    }
+
+    function stopSimulation() {
+      isSimMode = false;
+      document.getElementById("simPanel").classList.remove("open");
+      document.getElementById("simToggleBtn").classList.remove("sim-active");
+      lastLoggedState = null;
+      addLog("Kembali ke mode Live Supabase", "info");
+      ambilData();
+    }
+
+    // =========================================================================
+    // ALARM SUARA BROWSER (WEB AUDIO API) & NOTIFIKASI DESKTOP
+    // =========================================================================
+    function toggleAudioAlert() {
+      audioEnabled = !audioEnabled;
+      const btn = document.getElementById("audioBtn");
+      if (audioEnabled) {
+        if (!audioCtx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) audioCtx = new AudioCtx();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+        btn.textContent = "🔊 Suara: ON";
+        btn.classList.add("active");
+        showToast("Alarm suara browser diaktifkan");
+      } else {
+        btn.textContent = "🔇 Suara: OFF";
+        btn.classList.remove("active");
+        stopAlarmSound();
+        showToast("Alarm suara browser dimatikan");
+      }
+      syncBrowserAlarm();
+    }
+
+    function playBeepPattern() {
+      if (!audioCtx || !audioEnabled) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.setValueAtTime(1180, now + 0.16);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    }
+
+    function syncBrowserAlarm() {
+      const shouldSound = audioEnabled && currentState === "bahaya" && currentMute === 0;
+      if (shouldSound && !alarmInterval) {
+        playBeepPattern();
+        alarmInterval = setInterval(playBeepPattern, 700);
+      } else if (!shouldSound && alarmInterval) {
+        stopAlarmSound();
+      }
+    }
+
+    function stopAlarmSound() {
+      if (alarmInterval) {
+        clearInterval(alarmInterval);
+        alarmInterval = null;
+      }
+    }
+
+    async function toggleBrowserNotif() {
+      if (!("Notification" in window)) {
+        showToast("Browser ini tidak mendukung Notifikasi Desktop.");
+        return;
+      }
+      const btn = document.getElementById("notifBtn");
+      if (notifEnabled) {
+        notifEnabled = false;
+        btn.classList.remove("active");
+        btn.textContent = "🔔 Notif";
+        showToast("Notifikasi desktop dimatikan");
+        return;
+      }
+
+      const perm = await Notification.requestPermission();
+      if (perm === "granted") {
+        notifEnabled = true;
+        btn.classList.add("active");
+        btn.textContent = "🔔 Notif: ON";
+        showToast("Notifikasi desktop aktif untuk peringatan gas bocor");
+      } else {
+        showToast("Izin notifikasi ditolak oleh browser");
+      }
+    }
+
+    function sendDesktopNotification(gasVal) {
+      if (!notifEnabled || !("Notification" in window) || Notification.permission !== "granted") return;
+      try {
+        new Notification("🔥 BAHAYA: KEBOCORAN GAS TERDETEKSI!", {
+          body: `Nilai sensor MQ-2 mencapai ${Math.round(gasVal)} / 4095. Segera periksa ruangan!`,
+          tag: "gas-leak-alert"
+        });
+      } catch (_) {}
+    }
+
+    // =========================================================================
+    // EKSPOR CSV & PENGATURAN MODAL
+    // =========================================================================
+    function exportCSV() {
+      if (historyPoints.length === 0) {
+        showToast("Belum ada data untuk diekspor.");
+        return;
+      }
+      const rows = ["Waktu,Nilai_MQ2,Status"];
+      for (const p of historyPoints) {
+        rows.push(`${formatTime(p.time)},${Math.round(p.gas)},${p.state.toUpperCase()}`);
+      }
+      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `log-gas-mq2-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Riwayat CSV berhasil diunduh");
+    }
+
+    function clearLogs() {
+      eventLogs.length = 0;
+      renderLogs();
+      showToast("Riwayat kejadian dibersihkan");
+    }
+
+    function openSettings() {
+      document.getElementById("cfgKey").value = storedKey;
+      document.getElementById("cfgInterval").value = String(pollIntervalMs);
+      document.getElementById("cfgWarnThreshold").value = String(warnThreshold);
+      document.getElementById("settingsModal").classList.add("open");
+    }
+
+    function closeSettings() {
+      document.getElementById("settingsModal").classList.remove("open");
+    }
+
+    document.getElementById("settingsModal").addEventListener("click", (e) => {
+      if (e.target.id === "settingsModal") closeSettings();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeSettings();
+    });
+
+    function saveSettings() {
+      const keyInput = document.getElementById("cfgKey").value.trim();
+      const intervalInput = Number(document.getElementById("cfgInterval").value) || 1500;
+      const warnInput = Math.max(100, Math.min(3900, Number(document.getElementById("cfgWarnThreshold").value) || DEFAULT_WARN_THRESHOLD));
+
+      storedKey = keyInput;
+      pollIntervalMs = intervalInput;
+      warnThreshold = warnInput;
+
+      localStorage.setItem("gas_supabase_key", storedKey);
+      localStorage.setItem("gas_poll_ms", String(pollIntervalMs));
+      localStorage.setItem("gas_warn_threshold", String(warnThreshold));
+
+      updateWarnMarker();
+      restartPollingTimer();
+      closeSettings();
+      showToast("Pengaturan berhasil disimpan");
+
+      if (isSimMode) {
+        onSimSliderInput(document.getElementById("simSlider").value);
+      } else {
+        ambilData();
+      }
+    }
+
+    // =========================================================================
+    // GRAFIK TREN REAL-TIME (CANVAS)
+    // =========================================================================
+    let hoverIdx = -1;
+
+    function drawTrendChart() {
+      const canvas = document.getElementById("trendCanvas");
+      const wrap = document.getElementById("chartWrap");
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = wrap.clientWidth;
+      const height = wrap.clientHeight;
+      if (width === 0 || height === 0) return;
+
+      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+      }
+
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const pad = { top: 14, right: 14, bottom: 24, left: 38 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      // Grid horizontal (0, 1000, 2000, 3000, 4095)
+      ctx.font = "10px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      const gridVals = [0, 1024, 2048, 3072, 4095];
+      for (const gv of gridVals) {
+        const y = pad.top + plotH - (gv / 4095) * plotH;
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(width - pad.right, y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#64748b";
+        ctx.fillText(String(gv), pad.left - 6, y);
+      }
+
+      // Garis Ambang Waspada
+      const warnY = pad.top + plotH - (warnThreshold / 4095) * plotH;
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
+      ctx.beginPath();
+      ctx.moveTo(pad.left, warnY);
+      ctx.lineTo(width - pad.right, warnY);
+      ctx.stroke();
+      ctx.restore();
+
+      if (historyPoints.length === 0) return;
+
+      const pts = historyPoints.map((p, idx) => {
+        const x = historyPoints.length === 1
+          ? pad.left + plotW / 2
+          : pad.left + (idx / (historyPoints.length - 1)) * plotW;
+        const y = pad.top + plotH - (Math.min(4095, Math.max(0, p.gas)) / 4095) * plotH;
+        return { x, y, data: p };
+      });
+
+      const strokeColor =
+        currentState === "bahaya" ? "#f97316" : currentState === "waspada" ? "#fbbf24" : "#38bdf8";
+      const fillTop =
+        currentState === "bahaya"
+          ? "rgba(239, 68, 68, 0.38)"
+          : currentState === "waspada"
+          ? "rgba(245, 158, 11, 0.3)"
+          : "rgba(56, 189, 248, 0.28)";
+
+      // Area Fill
+      if (pts.length > 1) {
+        const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
+        grad.addColorStop(0, fillTop);
+        grad.addColorStop(1, "rgba(15, 23, 42, 0)");
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pad.top + plotH);
+        for (const pt of pts) ctx.lineTo(pt.x, pt.y);
+        ctx.lineTo(pts[pts.length - 1].x, pad.top + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Line Path
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+      }
+
+      // Titik terakhir bercahaya
+      const lastPt = pts[pts.length - 1];
+      ctx.beginPath();
+      ctx.arc(lastPt.x, lastPt.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = currentState === "bahaya" ? "#fde047" : strokeColor;
+      ctx.fill();
+
+      // Hover Highlight
+      if (hoverIdx >= 0 && hoverIdx < pts.length) {
+        const hp = pts[hoverIdx];
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.3)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hp.x, pad.top);
+        ctx.lineTo(hp.x, pad.top + plotH);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(hp.x, hp.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+      }
+    }
+
+    (function setupChartHover() {
+      const canvas = document.getElementById("trendCanvas");
+      const tooltip = document.getElementById("chartTooltip");
+
+      canvas.addEventListener("mousemove", (e) => {
+        if (historyPoints.length < 2) return;
+        const rect = canvas.getBoundingClientRect();
+        const relX = e.clientX - rect.left;
+        const padLeft = 38;
+        const plotW = rect.width - padLeft - 14;
+        const ratio = Math.max(0, Math.min(1, (relX - padLeft) / plotW));
+        hoverIdx = Math.round(ratio * (historyPoints.length - 1));
+        const item = historyPoints[hoverIdx];
+
+        tooltip.style.display = "block";
+        tooltip.textContent = `${formatTime(item.time)} • Nilai: ${Math.round(item.gas)}`;
+        const tx = Math.min(rect.width - 135, Math.max(8, relX + 10));
+        tooltip.style.left = `${tx}px`;
+        tooltip.style.top = "10px";
+        drawTrendChart();
+      });
+
+      canvas.addEventListener("mouseleave", () => {
+        hoverIdx = -1;
+        tooltip.style.display = "none";
+        drawTrendChart();
+      });
+    })();
+
+    // =========================================================================
+    // MESIN PARTIKEL API & BARA API (HTML5 CANVAS 60FPS)
+    // =========================================================================
+    (function initFireEngine() {
+      const canvas = document.getElementById("fireCanvas");
+      const ctx = canvas.getContext("2d");
+      let w = 0;
+      let h = 0;
+      const particles = [];
+      const MAX_PARTICLES = 210;
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        w = window.innerWidth;
+        h = window.innerHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener("resize", () => {
+        resize();
+        drawTrendChart();
+      });
+      resize();
+
+      function spawnFlame(intensity) {
+        if (particles.length >= MAX_PARTICLES) return;
+        const isSpark = Math.random() < 0.34;
+        const heroEl = document.getElementById("heroCard");
+        const fromCard = heroEl && Math.random() < 0.45;
+        let x = Math.random() * w;
+        let y = h + (isSpark ? 5 : 25);
+
+        if (fromCard) {
+          const rect = heroEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.bottom > 0 && rect.top < h) {
+            x = rect.left - 18 + Math.random() * (rect.width + 36);
+            y = Math.min(h + 15, rect.bottom + 14);
+          }
+        }
+
+        if (isSpark) {
+          particles.push({
+            kind: "spark",
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 1.4,
+            vy: -(2.6 + Math.random() * (3.5 + intensity * 2.5)),
+            size: 1.5 + Math.random() * 2.8,
+            life: 0,
+            maxLife: 70 + Math.random() * 80,
+            wobbleSeed: Math.random() * Math.PI * 2,
+            wobbleAmp: 0.6 + Math.random() * 1.1
+          });
+        } else {
+          particles.push({
+            kind: "flame",
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 0.9,
+            vy: -(1.8 + Math.random() * (2.6 + intensity * 2.2)),
+            size: 26 + Math.random() * (44 + intensity * 28),
+            life: 0,
+            maxLife: 45 + Math.random() * 45,
+            wobbleSeed: Math.random() * Math.PI * 2,
+            wobbleAmp: 0.4 + Math.random() * 0.8
+          });
+        }
+      }
+
+      function tick() {
+        ctx.clearRect(0, 0, w, h);
+
+        // Intensitas api menyesuaikan besar nilai gas (0.35 s/d 1.0)
+        const intensity = Math.max(0.35, Math.min(1, currentGas / 3600));
+
+        if (!document.hidden) {
+          if (currentState === "bahaya") {
+            const count = Math.round(3 + intensity * 5);
+            for (let i = 0; i < count; i++) spawnFlame(intensity);
+          } else if (currentState === "waspada") {
+            // Percikan bara halus saat status waspada
+            if (Math.random() < 0.45 && particles.length < 40) {
+              particles.push({
+                kind: "spark",
+                x: Math.random() * w,
+                y: h + 4,
+                vx: (Math.random() - 0.5) * 0.8,
+                vy: -(1.6 + Math.random() * 2.2),
+                size: 1.5 + Math.random() * 2,
+                life: 0,
+                maxLife: 55 + Math.random() * 50,
+                wobbleSeed: Math.random() * Math.PI * 2,
+                wobbleAmp: 0.5
+              });
+            }
+          }
+        }
+
+        if (particles.length > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+
+          for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.life += 1;
+            if (p.life >= p.maxLife || p.y < -80) {
+              particles.splice(i, 1);
+              continue;
+            }
+
+            const progress = p.life / p.maxLife;
+            const alpha = Math.sin((1 - progress) * Math.PI * 0.5);
+            p.x += p.vx + Math.sin(p.life * 0.08 + p.wobbleSeed) * p.wobbleAmp;
+            p.y += p.vy;
+
+            if (p.kind === "spark") {
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, p.size * (1 - progress * 0.4), 0, Math.PI * 2);
+              ctx.fillStyle = progress < 0.4
+                ? `rgba(254, 240, 138, ${alpha * 0.95})`
+                : `rgba(249, 115, 22, ${alpha * 0.85})`;
+              ctx.fill();
+            } else {
+              const r = p.size * (1 - progress * 0.68);
+              const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+              if (progress < 0.25) {
+                grad.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.55})`);
+                grad.addColorStop(0.45, `rgba(249, 115, 22, ${alpha * 0.42})`);
+                grad.addColorStop(1, "rgba(220, 38, 38, 0)");
+              } else {
+                grad.addColorStop(0, `rgba(249, 115, 22, ${alpha * 0.45})`);
+                grad.addColorStop(0.55, `rgba(220, 38, 38, ${alpha * 0.28})`);
+                grad.addColorStop(1, "rgba(127, 29, 29, 0)");
+              }
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+              ctx.fillStyle = grad;
+              ctx.fill();
+            }
+          }
+
+          ctx.restore();
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      requestAnimationFrame(tick);
+    })();
+
+    // =========================================================================
+    // INISIALISASI HALAMAN
+    // =========================================================================
+    initGauge();
+    drawTrendChart();
+    ambilData();
+    restartPollingTimer();
+  </script>
+</body>
+</html>
